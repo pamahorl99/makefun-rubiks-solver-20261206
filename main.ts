@@ -604,7 +604,7 @@ const NODES_PER_CUBE = 20000000;
 const MAX_LEN = 22;
 const ORI_SHARE = 0.05; // of the per-cube budget, per orientation in stage A
 const INV_SHARE = 0.10; // of the per-cube budget, per orientation in stage B
-const PREMOVE_NODES = 60000; // per premove tried in stage C
+const PREMOVE_NODES = 60000; // per premove tried in stages C and C2
 const PREMOVE_KEEP = 48; // premoves kept after the phase-1 filter, per length
 const PER_AXIS = 2; // orientations per axis group (2 = 6 total)
 const PREMOVE_LENS = [1, 2];
@@ -695,7 +695,44 @@ function solveSet(cube) {
       }
     }
   }
-  // Stage D: spend what is left deepening the best orientation found.
+  // Stage C2: short premoves on the inverse cube (postmoves on the cube):
+  // a premove P plus a two-phase solution of the premoved inverse is a
+  // solution of the inverse, whose reverse-and-invert solves the cube.
+  if (bestMoves !== null && budget > 0) {
+    for (const plen of PREMOVE_LENS) {
+      if (budget <= 0) break;
+      const cands = [];
+      const gen = (prefix, state) => {
+        if (prefix.length === plen) {
+          const d1 = distPhase1(flipGet(state), twistGet(state), (permGet(state.ep, 8, 11, true) / 24) | 0);
+          if (d1 <= bestLen - plen - 1) cands.push({ prefix: prefix.slice(), d1 });
+          return;
+        }
+        for (let m = 0; m < 18; m++) {
+          if (prefix.length > 0 && (m / 3 | 0) === (prefix[prefix.length - 1] / 3 | 0)) continue;
+          const s2 = cloneCube(state);
+          applyMove(s2, m);
+          prefix.push(m);
+          gen(prefix, s2);
+          prefix.pop();
+        }
+      };
+      gen([], cloneCube(inv));
+      cands.sort((x, y) => x.d1 - y.d1 || x.prefix.join(',').localeCompare(y.prefix.join(',')));
+      for (const c of cands.slice(0, PREMOVE_KEEP)) {
+        if (budget <= 0) break;
+        const s2 = cloneCube(inv);
+        for (const m of c.prefix) applyMove(s2, m);
+        const r = run(s2, { maxLength: bestLen - plen - 1, nodes: PREMOVE_NODES, first: false });
+        if (r.moves) {
+          const forward = [...c.prefix, ...r.moves];
+          const back = [];
+          for (let i = forward.length - 1; i >= 0; i--) back.push(INV_MOVE(forward[i]));
+          consider(back, null);
+        }
+      }
+    }
+  }
   if (bestOri !== null && budget > 0 && bestLen > 1) {
     const r = run(rotateCube(cube, bestOri), { maxLength: bestLen - 1, nodes: budget, first: false });
     consider(r.moves ? r.moves.map((m) => bestOri.invFaceMap[(m / 3) | 0] * 3 + (m % 3)) : null, bestOri);
